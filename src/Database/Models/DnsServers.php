@@ -154,4 +154,16 @@ class DnsServers extends Model
     }
 
     // EDIT AFTER HERE - WARNING: ABOVE THIS LINE MAY BE REGENERATED AND YOU MAY LOSE CODE
+
+    use \NextDeveloper\Events\Database\Traits\HasAgentCommands;
+
+    public function getAgentType(): string
+    {
+        return 'dns';
+    }
+
+    protected function getAgentIdentifier(): string
+    {
+        return $this->agent_uuid;
+    }
 }

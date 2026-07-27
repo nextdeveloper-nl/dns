@@ -20,7 +20,7 @@ class DnsZonesService extends AbstractDnsZonesService
 
     /**
      * Create the zone record, then dispatch its creation to the resolved provider
-     * adapter. PowerDNS zones stay 'provisioning' until ListenPdnsAgentEvents flips
+     * adapter. PowerDNS zones stay 'provisioning' until HandlePdnsAgentEventJob flips
      * them to active/failed; CloudFlare zones are updated synchronously by
      * CloudFlareProviderService::createZone() within the same request.
      */

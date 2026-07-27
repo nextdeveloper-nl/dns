@@ -5,7 +5,6 @@ namespace NextDeveloper\DNS\Services\DnsProviders\PowerDns;
 use NextDeveloper\DNS\Contracts\DnsProviderInterface;
 use NextDeveloper\DNS\Database\Models\DnsRecords;
 use NextDeveloper\DNS\Database\Models\DnsZones;
-use NextDeveloper\Events\Services\AgentCommandsService;
 
 /**
  * Talks to a self-hosted PowerDNS instance through its pdns-agent (a NATS-connected
@@ -16,7 +15,7 @@ use NextDeveloper\Events\Services\AgentCommandsService;
  * Command dispatch is asynchronous: createZone()/deleteZone()/create|update|deleteRecord()
  * publish the command and return immediately. The zone/record's status flips from
  * 'provisioning' to 'active'/'failed' when the agent's reply comes back on
- * agent.dns.{server_uuid}.evt - see Console\Commands\ListenPdnsAgentEvents.
+ * agent.dns.{server_uuid}.evt - see Jobs\Nats\HandlePdnsAgentEventJob.
  */
 class PowerDnsProviderService implements DnsProviderInterface
 {
@@ -24,17 +23,15 @@ class PowerDnsProviderService implements DnsProviderInterface
     {
         $server = $zone->dnsServer;
 
-        AgentCommandsService::dispatch(
-            agentType: 'dns',
-            agentUuid: $server->agent_uuid,
-            operation: 'zone.create',
-            params: [
+        $server->sendAgentCommand(
+            'zone.create',
+            [
                 'zone_uuid'   => $zone->uuid,
                 'name'        => $zone->name,
                 'kind'        => 'Native',
                 'nameservers' => $zone->soa_primary_ns ? [$zone->soa_primary_ns] : [],
             ],
-            timeoutS: config('dns.agent_command_timeout_s', 60)
+            config('dns.agent_command_timeout_s', 60)
         );
     }
 
@@ -42,15 +39,13 @@ class PowerDnsProviderService implements DnsProviderInterface
     {
         $server = $zone->dnsServer;
 
-        AgentCommandsService::dispatch(
-            agentType: 'dns',
-            agentUuid: $server->agent_uuid,
-            operation: 'zone.delete',
-            params: [
+        $server->sendAgentCommand(
+            'zone.delete',
+            [
                 'zone_uuid' => $zone->uuid,
                 'name'      => $zone->name,
             ],
-            timeoutS: config('dns.agent_command_timeout_s', 60)
+            config('dns.agent_command_timeout_s', 60)
         );
     }
 
@@ -63,16 +58,14 @@ class PowerDnsProviderService implements DnsProviderInterface
     {
         $server = $zone->dnsServer;
 
-        AgentCommandsService::dispatch(
-            agentType: 'dns',
-            agentUuid: $server->agent_uuid,
-            operation: 'zone.sync',
-            params: [
+        $server->sendAgentCommand(
+            'zone.sync',
+            [
                 'zone_uuid' => $zone->uuid,
                 'name'      => $zone->name,
                 'records'   => $this->listRecords($zone),
             ],
-            timeoutS: config('dns.agent_command_timeout_s', 60)
+            config('dns.agent_command_timeout_s', 60)
         );
     }
 
@@ -80,12 +73,10 @@ class PowerDnsProviderService implements DnsProviderInterface
     {
         $zone = $record->zone;
 
-        AgentCommandsService::dispatch(
-            agentType: 'dns',
-            agentUuid: $zone->dnsServer->agent_uuid,
-            operation: 'record.create',
-            params: $this->recordParams($zone, $record),
-            timeoutS: config('dns.agent_command_timeout_s', 60)
+        $zone->dnsServer->sendAgentCommand(
+            'record.create',
+            $this->recordParams($zone, $record),
+            config('dns.agent_command_timeout_s', 60)
         );
     }
 
@@ -93,12 +84,10 @@ class PowerDnsProviderService implements DnsProviderInterface
     {
         $zone = $record->zone;
 
-        AgentCommandsService::dispatch(
-            agentType: 'dns',
-            agentUuid: $zone->dnsServer->agent_uuid,
-            operation: 'record.update',
-            params: $this->recordParams($zone, $record),
-            timeoutS: config('dns.agent_command_timeout_s', 60)
+        $zone->dnsServer->sendAgentCommand(
+            'record.update',
+            $this->recordParams($zone, $record),
+            config('dns.agent_command_timeout_s', 60)
         );
     }
 
@@ -106,12 +95,10 @@ class PowerDnsProviderService implements DnsProviderInterface
     {
         $zone = $record->zone;
 
-        AgentCommandsService::dispatch(
-            agentType: 'dns',
-            agentUuid: $zone->dnsServer->agent_uuid,
-            operation: 'record.delete',
-            params: $this->recordParams($zone, $record),
-            timeoutS: config('dns.agent_command_timeout_s', 60)
+        $zone->dnsServer->sendAgentCommand(
+            'record.delete',
+            $this->recordParams($zone, $record),
+            config('dns.agent_command_timeout_s', 60)
         );
     }
 

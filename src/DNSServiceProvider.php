@@ -86,7 +86,7 @@ class DNSServiceProvider extends AbstractServiceProvider
     {
         if ($this->app->runningInConsole()) {
             $this->commands([
-                \NextDeveloper\DNS\Console\Commands\ListenPdnsAgentEvents::class,
+                //
             ]);
         }
     }
