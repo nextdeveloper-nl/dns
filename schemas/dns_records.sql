@@ -9,6 +9,7 @@ CREATE TABLE dns_records (
     type            text NOT NULL,
     name            text NOT NULL,
     content         text NOT NULL,
+    external_id     text, -- [ro] provider's own record id (CloudFlare/RuleDNS); always null for PowerDNS
     ttl             integer NOT NULL DEFAULT 3600,
     priority        integer,
     is_proxied      boolean NOT NULL DEFAULT false,
@@ -18,7 +19,7 @@ CREATE TABLE dns_records (
     created_at      timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at      timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at      timestamp with time zone,
-    CONSTRAINT dns_records_type_check CHECK ((type = ANY (ARRAY['A'::text, 'AAAA'::text, 'CNAME'::text, 'MX'::text, 'TXT'::text, 'SRV'::text, 'NS'::text, 'CAA'::text]))),
+    CONSTRAINT dns_records_type_check CHECK ((type = ANY (ARRAY['A'::text, 'AAAA'::text, 'CNAME'::text, 'MX'::text, 'TXT'::text, 'SRV'::text, 'NS'::text, 'CAA'::text, 'HTTPS'::text]))),
     CONSTRAINT dns_records_dns_zone_id_foreign FOREIGN KEY (dns_zone_id) REFERENCES dns_zones(id) ON DELETE CASCADE,
     CONSTRAINT dns_records_pkey PRIMARY KEY (id)
 );

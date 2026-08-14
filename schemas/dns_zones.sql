@@ -7,6 +7,7 @@ CREATE TABLE dns_zones (
     iam_user_id                 bigint NOT NULL,
     name                        text NOT NULL,
     provider                    text NOT NULL, -- [ro][label:"Cannot be changed after zone creation"]
+    external_id                 text, -- [ro] provider's own zone/domain id (CloudFlare zone id, RuleDNS domain id); always null for PowerDNS
     dns_server_id               bigint,
     dns_provider_credential_id  bigint,
     soa_primary_ns              text,
