@@ -13,7 +13,7 @@ class DnsZonesCreateRequest extends AbstractFormRequest
     {
         return [
             'name'                       => 'required|string',
-            'provider'                   => 'required|string|in:powerdns,cloudflare',
+            'provider'                   => 'required|string|in:powerdns,cloudflare,ruledns',
             // Exactly one of these is required depending on provider - enforced in DnsZonesService::create()
             'dns_server_id'              => 'nullable|exists:dns_servers,uuid|uuid',
             'dns_provider_credential_id' => 'nullable|exists:dns_provider_credentials,uuid|uuid',

@@ -6,12 +6,13 @@
 
 ## 1. What this module is
 
-The DNS module gives PlusClouds customers managed DNS hosting through **two backends behind one API**:
+The DNS module gives PlusClouds customers managed DNS hosting through **three backends behind one API**:
 
 - **PowerDNS** — a self-hosted, PlusClouds-operated tier. Zones live on PlusClouds' own PowerDNS server fleet.
 - **CloudFlare** — an enterprise tier for customers who already have (or want) CloudFlare's edge/CDN/DNSSEC features. Customers connect **their own** CloudFlare account; PlusClouds never holds zones in a PlusClouds-owned CloudFlare account.
+- **RuleDNS** — a lightweight managed-DNS SaaS tier. Like PowerDNS (and unlike CloudFlare), zones live under a single **PlusClouds-owned** RuleDNS account shared across every customer, so there's no customer setup prerequisite. Unlike either existing backend, a RuleDNS zone doesn't activate instantly — it starts `pending` and only becomes `active` once the customer adds a TXT ownership record and delegates NS at their registrar (see §5a).
 
-A zone's `provider` field is the only thing that changes which backend actually serves it — every other API endpoint, model, and validation rule is identical regardless of which one a customer picked. This is the module's central design decision: **one product, two interchangeable backends**, not two separate products bolted together.
+A zone's `provider` field is the only thing that changes which backend actually serves it — every other API endpoint, model, and validation rule is identical regardless of which one a customer picked. This is the module's central design decision: **one product, interchangeable backends**, not separate products bolted together.
 
 ---
 
@@ -31,26 +32,29 @@ Because CloudFlare zones live in the *customer's* account, this module never nee
    DnsRecordsService───▶│  (resolves by provider)  │
                         └───────────┬─────────────┘
                                     │
-                    ┌───────────────┴───────────────┐
-                    ▼                                ▼
-        PowerDnsProviderService            CloudFlareProviderService
-        (implements DnsProviderInterface)  (implements DnsProviderInterface
-                    │                        + DnssecCapableInterface
-                    │                        + ProxyCapableInterface)
-                    ▼                                ▼
-        AgentCommandsService::dispatch()    Direct HTTPS call to
-        → NATS → pdns-agent → PowerDNS's    CloudFlare's REST API v4,
-          own local REST API                using the customer's own token
+                ┌───────────────────┼───────────────────┐
+                ▼                   ▼                    ▼
+    PowerDnsProviderService  CloudFlareProviderService  RuleDnsProviderService
+    (implements              (implements                (implements
+     DnsProviderInterface)    DnsProviderInterface        DnsProviderInterface
+                │              + DnssecCapableInterface    + VerificationCapableInterface)
+                │              + ProxyCapableInterface)   │
+                ▼                   ▼                    ▼
+    AgentCommandsService     Direct HTTPS call to        Direct HTTPS call to
+    ::dispatch() → NATS →    CloudFlare's REST API v4,   RuleDNS's REST API,
+    pdns-agent → PowerDNS's  using the customer's own    using PlusClouds' own
+    own local REST API       token                       shared account token
 ```
 
-`DnsProviderInterface` (`src/Contracts/DnsProviderInterface.php`) defines every zone/record operation both backends must support: `createZone`, `deleteZone`, `syncZone`, `createRecord`, `updateRecord`, `deleteRecord`, `listRecords`. `DnsProviderManager` (`src/Services/DnsProviderManager.php`) is the only thing that knows which adapter to call — it reads the zone's `provider` column and looks up the matching adapter class from `config('dns.providers')`. This mirrors the interface + driver + dispatcher pattern used (currently unfinished) in `NextDeveloper\IAAS\Services\HypervisorsV2` for hypervisor selection — it's the one place in this codebase's history that formalized this pattern, so the DNS module completes it rather than reinventing something else.
+`DnsProviderInterface` (`src/Contracts/DnsProviderInterface.php`) defines every zone/record operation all three backends must support: `createZone`, `deleteZone`, `syncZone`, `createRecord`, `updateRecord`, `deleteRecord`, `listRecords`. `DnsProviderManager` (`src/Services/DnsProviderManager.php`) is the only thing that knows which adapter to call — it reads the zone's `provider` column and looks up the matching adapter class from `config('dns.providers')`. This mirrors the interface + driver + dispatcher pattern used (currently unfinished) in `NextDeveloper\IAAS\Services\HypervisorsV2` for hypervisor selection — it's the one place in this codebase's history that formalized this pattern, so the DNS module completes it rather than reinventing something else.
 
-Two capability interfaces mark backend-specific extras that don't apply to both providers:
+Capability interfaces mark backend-specific extras that don't apply to every provider:
 
-- **`DnssecCapableInterface`** — only `CloudFlareProviderService` implements this. Calling `DnsProviderManager::enableDnssec()` on a PowerDNS zone throws (PowerDNS *can* do DNSSEC, but that's not wired up in v1).
-- **`ProxyCapableInterface`** — CloudFlare's "orange cloud" proxy/CDN toggle. PowerDNS has no equivalent concept at all.
+- **`DnssecCapableInterface`** — only `CloudFlareProviderService` implements this. Calling `DnsProviderManager::enableDnssec()` on a PowerDNS or RuleDNS zone throws (PowerDNS *can* do DNSSEC, but that's not wired up in v1; RuleDNS support wasn't in scope for its initial integration).
+- **`ProxyCapableInterface`** — CloudFlare's "orange cloud" proxy/CDN toggle. Neither PowerDNS nor RuleDNS has an equivalent concept.
+- **`VerificationCapableInterface`** — only `RuleDnsProviderService` implements this. Exposes `getVerificationInstructions()`, fetched live from RuleDNS and never persisted, so a caller can discover the TXT record to add and the nameservers to delegate to while a zone sits in `provisioning` (see §5a).
 
-`DnsProviderManager` checks `instanceof` before calling either of these, so calling an unsupported capability on the wrong provider fails cleanly with a clear error rather than a silent no-op or a crash.
+`DnsProviderManager` checks `instanceof` before calling any of these, so calling an unsupported capability on the wrong provider fails cleanly with a clear error rather than a silent no-op or a crash.
 
 ---
 
@@ -72,14 +76,26 @@ This is the part that's easy to get wrong reading the code casually, so it's wor
 
 ---
 
+## 5a. How RuleDNS zones get created (synchronous call, deferred activation)
+
+`RuleDnsProviderService::createZone()` also calls its provider's REST API directly over HTTPS, but using a single **shared PlusClouds account token** (`config('dns.ruledns.api_token')`, set via `DNS_RULEDNS_API_TOKEN`) rather than a per-customer credential — every RuleDNS zone across every customer uses the same account. This is closer to PowerDNS's "no customer setup" model than to CloudFlare's bring-your-own-account model, even though the transport is a direct HTTPS call like CloudFlare's.
+
+The important difference from both existing backends: creating the domain on RuleDNS does **not** mean it's live. RuleDNS returns the new domain with `status: pending`, and only progresses it to `active` after the customer adds a TXT ownership record and delegates NS at their registrar — RuleDNS itself tracks this as `pending` → `pending_ns` → `active`. So `createZone()` leaves the local `DnsZones.status` at `provisioning` (same generic value PowerDNS uses while its own async flow is in flight), and:
+
+- `GET /dns/zones/{id}/verification` (`DnsZonesService::verification()` → `DnsProviderManager::getVerificationInstructions()`, only implemented by `RuleDnsProviderService` via `VerificationCapableInterface`) returns live TXT-record and nameserver instructions for the customer to act on.
+- `POST /dns/zones/{id}/sync` (the same generic `DnsZonesService::sync()` endpoint CloudFlare/PowerDNS zones can also call, a no-op for them once active) calls RuleDNS's verification-check endpoint and flips local `status` to `active` once RuleDNS confirms.
+- The `dns:ruledns-poll-verification` artisan command (scheduled in the host app's `app/Console/Kernel.php`) periodically calls `sync()` for every non-active RuleDNS zone, so status advances automatically without anyone needing to call the endpoint by hand.
+
+---
+
 ## 6. Data model
 
 | Model | Purpose |
 |---|---|
 | `DnsServers` | One row per PowerDNS instance (primary/secondary). `agent_uuid`/`agent_api_key` identify it to `AgentCommandsService`/NATS. |
-| `DnsProviderCredentials` | A customer's own CloudFlare API token, `encrypted`-cast at rest (`api_token_enc`), never returned by the API (`$hidden` on the model, and never listed in the transformer). |
-| `DnsZones` | A zone. `provider` (`powerdns`\|`cloudflare`) selects the backend; exactly one of `dns_server_id` / `dns_provider_credential_id` is set to match (enforced by a DB check constraint, `dns_zones_provider_ref_check`). `external_id` holds CloudFlare's zone ID — always null for PowerDNS zones, which are addressed by name instead. |
-| `DnsRecords` | A/AAAA/CNAME/MX/TXT/SRV/NS/CAA record within a zone. `is_proxied` is CloudFlare-only (silently ignored by the PowerDNS adapter). `external_id` holds CloudFlare's record ID, same null-for-PowerDNS rule as zones. |
+| `DnsProviderCredentials` | A customer's own CloudFlare API token, `encrypted`-cast at rest (`api_token_enc`), never returned by the API (`$hidden` on the model, and never listed in the transformer). RuleDNS does **not** use this table — its token is a shared platform secret in config/env, not a per-customer row. |
+| `DnsZones` | A zone. `provider` (`powerdns`\|`cloudflare`\|`ruledns`) selects the backend. For `powerdns`, `dns_server_id` is set; for `cloudflare`, `dns_provider_credential_id` is set; for `ruledns`, **neither** is set (shared account, no per-zone ref needed) — enforced by a DB check constraint, `dns_zones_provider_ref_check`. `external_id` holds the provider's zone/domain ID — CloudFlare's zone ID or RuleDNS's domain ID, always null for PowerDNS zones, which are addressed by name instead. |
+| `DnsRecords` | A/AAAA/CNAME/MX/TXT/SRV/NS/CAA/HTTPS record within a zone. `is_proxied` is CloudFlare-only (silently ignored by the PowerDNS and RuleDNS adapters). `external_id` holds the provider's record ID (CloudFlare's or RuleDNS's), same null-for-PowerDNS rule as zones. |
 
 **Known v1 limitation, by design, not oversight:** both `DnsZonesQueryFilter`'s uniqueness handling and pdns-agent's `internal/modules/powerdns` package treat each `DnsRecords` row as the entire PowerDNS *rrset* for its `(name, type)` pair. Round-robin/multi-value records sharing a name+type (e.g. two A records for the same hostname) aren't merged into one rrset on the PowerDNS side yet — doing that correctly requires fetching the existing rrset before every REPLACE, which is a real follow-up, not implemented. CloudFlare has no such limitation since it addresses every record by its own unique `external_id`.
 
@@ -90,6 +106,7 @@ This is the part that's easy to get wrong reading the code casually, so it's wor
 - **CloudFlare tokens are bring-your-own and encrypted at rest.** `DnsProviderCredentials.api_token_enc` uses Laravel's `encrypted` model cast — the column never holds plaintext, and the field is `$hidden` on the model so it can never leak through the API transformer, even by accident.
 - **Token verification happens immediately, not just on first use.** `DnsProviderCredentialsService::create()`/`update()` calls CloudFlare's `/user/tokens/verify` endpoint right away and records `status` (`active`/`invalid`) plus `last_verify_error`, so a customer finds out a token is bad the moment they paste it in, not the first time they try to create a zone.
 - **PowerDNS zones authenticate purely through server identity.** There's no per-zone credential for PowerDNS — the owning `DnsServers.agent_uuid`/`agent_api_key` pair is what NATS/the agent-command layer checks, matching the same auth pattern already used for `vm.agent`.
+- **RuleDNS's token is a platform secret, not per-customer.** It lives in `config('dns.ruledns.api_token')` (env `DNS_RULEDNS_API_TOKEN`), never in the database, since every customer zone shares the one PlusClouds-owned account.
 
 ---
 
@@ -107,7 +124,8 @@ Two roles, mirroring the S3 module's `S3ManagerRole`/`S3UserRole` pattern exactl
 To be explicit about what required new engineering versus what's an application of existing platform patterns:
 
 **New:**
-- `DnsProviderInterface` / `DnsProviderManager` / the two adapters
+- `DnsProviderInterface` / `DnsProviderManager` / the three adapters
+- `VerificationCapableInterface`, and the `dns:ruledns-poll-verification` scheduled command, for RuleDNS's deferred-activation flow
 - The 4 database tables and their models/services/controllers
 - `pdns-agent`'s `internal/modules/powerdns` package (PowerDNS REST API calls)
 

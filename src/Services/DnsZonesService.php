@@ -36,6 +36,10 @@ class DnsZonesService extends AbstractDnsZonesService
             throw new NotAllowedException('A CloudFlare zone requires dns_provider_credential_id.');
         }
 
+        if ($provider === 'ruledns' && (!empty($data['dns_server_id']) || !empty($data['dns_provider_credential_id']))) {
+            throw new NotAllowedException('A RuleDNS zone uses the shared platform account and must not specify dns_server_id or dns_provider_credential_id.');
+        }
+
         $data['status'] = $data['status'] ?? 'provisioning';
 
         $model = parent::create($data);
@@ -77,5 +81,17 @@ class DnsZonesService extends AbstractDnsZonesService
         app(DnsProviderManager::class)->syncZone($model);
 
         return $model->fresh();
+    }
+
+    /**
+     * Fetches provider-specific ownership/delegation instructions for a zone
+     * that hasn't activated yet (e.g. RuleDNS's TXT record + nameservers) -
+     * fetched live from the provider, never persisted on the zone.
+     */
+    public static function verification(string $id): array
+    {
+        $model = DnsZones::where('uuid', $id)->firstOrFail();
+
+        return app(DnsProviderManager::class)->getVerificationInstructions($model);
     }
 }

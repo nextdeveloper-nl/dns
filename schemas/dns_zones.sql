@@ -24,8 +24,8 @@ CREATE TABLE dns_zones (
     created_at                  timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at                  timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at                  timestamp with time zone,
-    CONSTRAINT dns_zones_provider_check CHECK ((provider = ANY (ARRAY['powerdns'::text, 'cloudflare'::text]))),
-    CONSTRAINT dns_zones_provider_ref_check CHECK ((((provider = 'powerdns'::text) AND (dns_server_id IS NOT NULL) AND (dns_provider_credential_id IS NULL)) OR ((provider = 'cloudflare'::text) AND (dns_provider_credential_id IS NOT NULL) AND (dns_server_id IS NULL)))),
+    CONSTRAINT dns_zones_provider_check CHECK ((provider = ANY (ARRAY['powerdns'::text, 'cloudflare'::text, 'ruledns'::text]))),
+    CONSTRAINT dns_zones_provider_ref_check CHECK ((((provider = 'powerdns'::text) AND (dns_server_id IS NOT NULL) AND (dns_provider_credential_id IS NULL)) OR ((provider = 'cloudflare'::text) AND (dns_provider_credential_id IS NOT NULL) AND (dns_server_id IS NULL)) OR ((provider = 'ruledns'::text) AND (dns_server_id IS NULL) AND (dns_provider_credential_id IS NULL)))),
     CONSTRAINT dns_zones_dns_provider_credential_id_foreign FOREIGN KEY (dns_provider_credential_id) REFERENCES dns_provider_credentials(id),
     CONSTRAINT dns_zones_dns_server_id_foreign FOREIGN KEY (dns_server_id) REFERENCES dns_servers(id),
     CONSTRAINT dns_zones_pkey PRIMARY KEY (id)

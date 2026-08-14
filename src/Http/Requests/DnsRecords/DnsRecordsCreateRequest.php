@@ -13,7 +13,7 @@ class DnsRecordsCreateRequest extends AbstractFormRequest
     {
         return [
             'dns_zone_id' => 'required|exists:dns_zones,uuid|uuid',
-            'type'        => 'required|string|in:A,AAAA,CNAME,MX,TXT,SRV,NS,CAA',
+            'type'        => 'required|string|in:A,AAAA,CNAME,MX,TXT,SRV,NS,CAA,HTTPS',
             'name'        => 'required|string',
             'content'     => 'required|string',
             'ttl'         => 'nullable|integer|min:60',

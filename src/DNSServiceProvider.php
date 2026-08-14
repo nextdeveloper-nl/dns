@@ -3,6 +3,7 @@
 namespace NextDeveloper\DNS;
 
 use NextDeveloper\Commons\AbstractServiceProvider;
+use NextDeveloper\DNS\Console\Commands\PollRuleDnsVerificationCommand;
 use NextDeveloper\DNS\Services\DnsProviderManager;
 use NextDeveloper\DNS\Services\DnsProviders\CloudFlare\CloudFlareProviderService;
 use NextDeveloper\DNS\Services\DnsProviders\PowerDns\PowerDnsProviderService;
@@ -86,7 +87,7 @@ class DNSServiceProvider extends AbstractServiceProvider
     {
         if ($this->app->runningInConsole()) {
             $this->commands([
-                //
+                PollRuleDnsVerificationCommand::class,
             ]);
         }
     }

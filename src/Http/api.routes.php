@@ -49,6 +49,10 @@ Route::prefix('zones')->group(
         Route::get('{dns_zones}/tags ', 'DnsZones\DnsZonesController@tags');
         Route::post('{dns_zones}/tags ', 'DnsZones\DnsZonesController@saveTags');
 
+        // Must be registered before the /{dns_zones}/{subObjects} wildcard below,
+        // otherwise relatedObjects() would swallow this path first.
+        Route::get('/{dns_zones}/verification', 'DnsZones\DnsZonesController@verification');
+
         Route::get('/{dns_zones}/{subObjects}', 'DnsZones\DnsZonesController@relatedObjects');
         Route::get('/{dns_zones}', 'DnsZones\DnsZonesController@show');
 

@@ -6,6 +6,7 @@ use NextDeveloper\Commons\Exceptions\NotAllowedException;
 use NextDeveloper\DNS\Contracts\DnsProviderInterface;
 use NextDeveloper\DNS\Contracts\DnssecCapableInterface;
 use NextDeveloper\DNS\Contracts\ProxyCapableInterface;
+use NextDeveloper\DNS\Contracts\VerificationCapableInterface;
 use NextDeveloper\DNS\Database\Models\DnsRecords;
 use NextDeveloper\DNS\Database\Models\DnsZones;
 use NextDeveloper\DNS\Exceptions\AdapterNotFoundException;
@@ -107,5 +108,20 @@ class DnsProviderManager
         }
 
         $adapter->setProxied($record, $proxied);
+    }
+
+    /**
+     * @return array Provider-specific ownership/delegation instructions (e.g.
+     * RuleDNS's TXT record + nameservers) for a zone that hasn't activated yet
+     */
+    public function getVerificationInstructions(DnsZones $zone): array
+    {
+        $adapter = $this->getAdapter($zone);
+
+        if (!$adapter instanceof VerificationCapableInterface) {
+            throw new NotAllowedException("Provider [{$zone->provider}] does not support verification instructions");
+        }
+
+        return $adapter->getVerificationInstructions($zone);
     }
 }

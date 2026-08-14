@@ -98,5 +98,15 @@ class DnsZonesController extends AbstractController
         return ResponsableFactory::makeResponse($this, $model);
     }
 
+    /**
+     * Provider-specific ownership/delegation instructions (e.g. RuleDNS's TXT
+     * record + nameservers) for a zone that hasn't activated yet. Not an
+     * Eloquent model, so returned directly rather than through ResponsableFactory.
+     */
+    public function verification($dnsZonesId)
+    {
+        return response()->json(DnsZonesService::verification($dnsZonesId));
+    }
+
     // EDIT AFTER HERE - WARNING: ABOVE THIS LINE MAY BE REGENERATED AND YOU MAY LOSE CODE
 }
