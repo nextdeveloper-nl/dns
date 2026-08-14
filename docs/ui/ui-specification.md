@@ -6,7 +6,7 @@
 
 ## 1. System Context
 
-The DNS module manages zones/records across two backends behind one API. The API prefix for all endpoints is `/dns/`.
+The DNS module manages zones/records across three backends behind one API. The API prefix for all endpoints is `/dns/`.
 
 All IDs in API requests and responses are UUIDs, named `*_id` (not `*_uuid`).
 
@@ -29,8 +29,9 @@ DNS Module
 │   └── Zone Detail
 │       ├── Records (tab)
 │       ├── DNSSEC (tab, CloudFlare zones only)
+│       ├── Verification (tab, RuleDNS zones only, while status = provisioning)
 │       └── Sync action
-├── Provider Credentials (CloudFlare tokens)
+├── Provider Credentials (CloudFlare tokens — not used by RuleDNS, see §6)
 │   ├── List
 │   └── Create / Verify
 └── [Admin Only]
@@ -49,7 +50,8 @@ DNS Module
 | Provider Credentials | `GET/POST/PATCH/DELETE /dns/provider-credentials` | Full CRUD, scoped to the caller's account/user |
 | Verify Credential | `POST /dns/provider-credentials/{id}/verify` | Re-checks the token against CloudFlare on demand |
 | Zones | `GET/POST/PATCH/DELETE /dns/zones` | Full CRUD |
-| Sync Zone | `POST /dns/zones/{id}/sync` | Reconciles records against the provider |
+| Sync Zone | `POST /dns/zones/{id}/sync` | Reconciles records against the provider; for RuleDNS zones, also advances ownership/NS-delegation verification |
+| Zone Verification | `GET /dns/zones/{id}/verification` | **RuleDNS zones only** — live TXT-record/nameserver instructions for a zone stuck in `provisioning`; throws for `powerdns`/`cloudflare` zones (`VerificationCapableInterface` not implemented) |
 | Records | `GET/POST/PATCH/DELETE /dns/records` | Full CRUD |
 
 All list endpoints support query-string filtering by any field (see each resource's `*QueryFilter` class for the exact filter names). All single-record endpoints: `GET /dns/{resource}/{uuid}`.
@@ -62,8 +64,8 @@ Actions (non-CRUD operations) are dispatched via: `POST /dns/{resource}/{uuid}/d
 
 There is no dedicated dashboard/stats endpoint in v1 (unlike S3's `account-stats`) — build this screen by aggregating client-side from the list endpoints below, or treat it as a follow-up once real usage patterns are known. Suggested content once built:
 
-- Zone count by `status` (`provisioning` / `active` / `failed`) — surfaces stuck PowerDNS provisions immediately.
-- Zone count by `provider` (`powerdns` / `cloudflare`).
+- Zone count by `status` (`provisioning` / `active` / `failed`) — surfaces stuck PowerDNS provisions (and RuleDNS zones awaiting customer TXT/NS action) immediately.
+- Zone count by `provider` (`powerdns` / `cloudflare` / `ruledns`).
 - Any `DnsServers` with `agent_status != 'online'` or a stale `agent_last_seen_at` (admin view only) — an unhealthy PowerDNS server silently breaks every zone.
 
 ---
@@ -79,19 +81,19 @@ There is no dedicated dashboard/stats endpoint in v1 (unlike S3's `account-stats
 | Field | Label | Notes |
 |---|---|---|
 | `name` | Domain | Link to zone detail |
-| `provider` | Provider | Pill: `powerdns` (blue) / `cloudflare` (orange) |
+| `provider` | Provider | Pill: `powerdns` (blue) / `cloudflare` (orange) / `ruledns` (purple) |
 | `status` | Status | Pill: `provisioning` (amber, spinner icon), `active` (green), `failed` (red) |
-| `last_error` | — | Show as a tooltip/icon on the status pill when `status = failed` — don't add a separate column |
+| `last_error` | — | Show as a tooltip/icon on the status pill when `status = failed` — don't add a separate column. For RuleDNS zones sitting in `provisioning` (not `failed`), this is empty; link to the Verification tab instead (see §5.3) |
 | `is_dnssec_enabled` | DNSSEC | Badge if true |
 | `soa_primary_ns` | Nameserver | Only meaningful once `status = active` |
 | `created_at` | Created | |
 
 **Filters (available in UI):**
-- Provider (`powerdns`, `cloudflare`)
+- Provider (`powerdns`, `cloudflare`, `ruledns`)
 - Status (`provisioning`, `active`, `failed`)
 - Name (partial match — `DnsZonesQueryFilter::name()` does `ilike '%value%'`)
 
-**Polling note:** any zone showing `status = provisioning` should be re-fetched periodically (e.g. every 3–5s while any row is in that state) until it flips to `active`/`failed` — PowerDNS zone creation is asynchronous (see overview doc §4). CloudFlare zones never sit in `provisioning` for more than the initial request's duration.
+**Polling note:** any zone showing `status = provisioning` should be re-fetched periodically (e.g. every 3–5s while any row is in that state) until it flips to `active`/`failed` — PowerDNS zone creation is asynchronous (see overview doc §4). CloudFlare zones never sit in `provisioning` for more than the initial request's duration. **RuleDNS zones are different again:** they can sit in `provisioning` for a long time (minutes to days) waiting on the customer to add a TXT record and delegate NS at their registrar — a fast poll loop is pointless here. A backend job also polls RuleDNS zones every 5 minutes (`dns:ruledns-poll-verification`), so the UI mainly needs a way to re-fetch on demand (e.g. a "Check now" button calling `POST /dns/zones/{id}/sync`, see §5.3) rather than aggressive auto-polling.
 
 ### 5.2 Create Zone
 
@@ -102,18 +104,18 @@ There is no dedicated dashboard/stats endpoint in v1 (unlike S3's `account-stats
 | Field | Input type | Validation |
 |---|---|---|
 | `name` | text | required; the domain name, e.g. `example.com` |
-| `provider` | radio / select | required; `powerdns` or `cloudflare` — **cannot be changed after creation** |
+| `provider` | radio / select | required; `powerdns`, `cloudflare`, or `ruledns` — **cannot be changed after creation** |
 | `dns_server_id` | select | **required when provider = powerdns**; list from `GET /dns/servers` |
 | `dns_provider_credential_id` | select | **required when provider = cloudflare**; list from `GET /dns/provider-credentials?filter[provider]=cloudflare` — if empty, prompt to create one first (link to §6.2) |
 | `soa_admin_email` | email | optional |
 | `soa_ttl` | number | optional; default 3600 |
 
 **Business rules:**
-- Toggling `provider` in the form must swap which of `dns_server_id` / `dns_provider_credential_id` is shown and required — the API enforces exactly one is set for the chosen provider (`DnsZonesService::create()` throws otherwise) and a DB constraint backs this up.
+- Toggling `provider` in the form must swap which of `dns_server_id` / `dns_provider_credential_id` is shown and required — the API enforces exactly one is set for `powerdns`/`cloudflare`, and enforces **neither** is set for `ruledns` (`DnsZonesService::create()` throws otherwise) and a DB constraint backs all three up. **`ruledns` needs no credential selection at all** — hide both fields entirely when this provider is chosen, since every RuleDNS zone uses PlusClouds' single shared account (see §6).
 - `provider` is immutable after creation — don't render it as editable on the edit form (§5.4).
-- New zones start `status = provisioning` regardless of provider; the create response reflects this even for CloudFlare zones that will typically flip to `active` almost immediately. Don't assume the create response's `status` is final — re-fetch or rely on the list screen's polling behavior.
+- New zones start `status = provisioning` regardless of provider; the create response reflects this even for CloudFlare zones that will typically flip to `active` almost immediately. Don't assume the create response's `status` is final — re-fetch or rely on the list screen's polling behavior. **RuleDNS zones stay `provisioning` for a genuinely long time by design** (see §5.3's Verification panel) — don't treat that as a stuck/failed state the way you might for a PowerDNS zone that's been provisioning for more than a few minutes.
 
-**Success:** Navigate to the new zone's detail page, which will show `provisioning` until the status settles.
+**Success:** Navigate to the new zone's detail page, which will show `provisioning` until the status settles. For a `ruledns` zone, land directly on the Verification tab (§5.3) so the customer immediately sees what they need to do next.
 
 ### 5.3 Zone Detail
 
@@ -124,15 +126,22 @@ There is no dedicated dashboard/stats endpoint in v1 (unlike S3's `account-stats
 - SOA fields: `soa_primary_ns`, `soa_admin_email`, `soa_serial`, `soa_refresh`, `soa_retry`, `soa_expire`, `soa_ttl`
 - Created At, Updated At
 
-**DNSSEC panel** (CloudFlare zones only — hide entirely for `provider = powerdns`, since `DnssecCapableInterface` isn't implemented for PowerDNS and calling it throws):
+**DNSSEC panel** (CloudFlare zones only — hide entirely for `provider = powerdns` or `provider = ruledns`, since `DnssecCapableInterface` is only implemented by `CloudFlareProviderService` and calling it on the other two throws):
 - `is_dnssec_enabled` toggle
 - When enabled, show `dnssec_ds_records` (the DS record values the registrar needs) with a copy button — these need to be published at the domain registrar, outside this platform, so make that dependency explicit in the UI copy (e.g. "Add these DS records at your domain registrar to activate DNSSEC").
 - Enabling calls a dedicated action (not yet a REST route in v1 — `DnsProviderManager::enableDnssec()` exists at the service layer; expose it via `POST /dns/zones/{id}/do/enable-dnssec` once an Action class wraps it, or call it through a future dedicated endpoint. **Not yet routed as of this spec — flag to backend if the UI needs it before that lands.**)
 
+**Verification panel** (RuleDNS zones only — hide entirely for `provider = powerdns` or `provider = cloudflare`; show whenever `provider = ruledns`, but it's only actionable while `status = provisioning`):
+- **Endpoint:** `GET /dns/zones/{id}/verification` — fetched live from RuleDNS on every panel load/refresh, never cached or stored locally. Unlike every other endpoint in this spec, the response is **not** wrapped in the usual `{ data: {...} }` transformer envelope — it's the raw JSON RuleDNS itself returns (`domain_name`, `domain_status`, `is_verified`, `verification: { status, method }`, `instructions: { record_type, record_name, record_value, nameservers }`).
+- Render the TXT ownership instructions plainly: "Add this TXT record at your DNS/registrar: `{record_name}` → `{record_value}`", with a copy button on the value.
+- Once `domain_status` moves past ownership (RuleDNS's `pending_ns`), show the `nameservers` the customer needs to delegate to at their registrar instead — the same panel, updated copy for the current step.
+- Add a **"Check now"** button that calls `POST /dns/zones/{id}/sync` (§3) and re-fetches both the zone and this panel afterward — this is the on-demand equivalent of the backend's 5-minute poll, for a customer who just made the DNS change and doesn't want to wait.
+- Once the zone's `status` flips to `active`, this panel has nothing left to show — either hide it or replace it with a simple "Verified and active" confirmation.
+
 **Records tab:** see §7 — embeds the record list scoped to this zone (`GET /dns/records?filter[dns_zone_id]={zone_id}`).
 
 **Actions:**
-- **Sync** (`POST /dns/zones/{id}/sync`) — re-sends the zone's full current record set to the provider. Useful after a failed/partial create, or if someone suspects drift. For PowerDNS this is async like create (watch `status`); for CloudFlare it's a no-op today (`CloudFlareProviderService::syncZone()` does nothing — CloudFlare is treated as its own source of truth once records exist there). Label the button honestly for CloudFlare zones (e.g. disable it or note "not needed for CloudFlare zones") rather than implying it does something it doesn't.
+- **Sync** (`POST /dns/zones/{id}/sync`) — re-sends the zone's full current record set to the provider. Useful after a failed/partial create, or if someone suspects drift. For PowerDNS this is async like create (watch `status`); for CloudFlare it's a no-op today (`CloudFlareProviderService::syncZone()` does nothing — CloudFlare is treated as its own source of truth once records exist there). For RuleDNS, this is the mechanism that actually advances `status` from `provisioning` to `active` (see the Verification panel above) — it's not a no-op like CloudFlare's, so don't apply the same "not needed" messaging to RuleDNS zones. Label the button honestly per provider rather than using one blanket description.
 - **Delete** (`DELETE /dns/zones/{id}`) — confirmation required. Deletes the provider-side zone *before* removing the local record (if the provider call fails, the zone stays visible for a retry rather than disappearing while still live) — see the note in §5.5.
 
 ### 5.4 Edit Zone
@@ -153,6 +162,8 @@ Because the provider-side delete happens before the local row is removed (`DnsZo
 ---
 
 ## 6. Provider Credentials
+
+**This entire section applies to CloudFlare only.** RuleDNS zones use a single shared PlusClouds-owned account (a platform-level config secret, not a per-customer database row) — there is no "add your RuleDNS credential" screen, and `dns_provider_credentials.provider` will never be `ruledns`. Don't surface this screen or its "create a credential first" prompts (§5.2) when the customer picks `ruledns` on zone creation.
 
 ### 6.1 Provider Credentials List
 
@@ -223,12 +234,12 @@ Records are always viewed/created in the context of a zone (§5.3's Records tab)
 
 | Field | Label | Notes |
 |---|---|---|
-| `type` | Type | A, AAAA, CNAME, MX, TXT, SRV, NS, CAA |
+| `type` | Type | A, AAAA, CNAME, MX, TXT, SRV, NS, CAA, HTTPS |
 | `name` | Name | |
 | `content` | Value | Monospace |
 | `ttl` | TTL | Seconds |
 | `priority` | Priority | Only meaningful for MX/SRV — hide the column entirely for other types, don't just show blank |
-| `is_proxied` | Proxied | **CloudFlare zones only** — hide this column entirely for PowerDNS zones, don't show a disabled/false state, since the concept doesn't exist there |
+| `is_proxied` | Proxied | **CloudFlare zones only** — hide this column entirely for PowerDNS and RuleDNS zones, don't show a disabled/false state, since the concept doesn't exist there |
 | `status` | Status | Pill, same semantics as zone status (`provisioning`/`active`/`failed`) |
 
 **Filters:** Type, Name (partial match).
@@ -242,7 +253,7 @@ Records are always viewed/created in the context of a zone (§5.3's Records tab)
 | Field | Input type | Validation |
 |---|---|---|
 | `dns_zone_id` | hidden | Set from context (the zone detail page) |
-| `type` | select | required; A, AAAA, CNAME, MX, TXT, SRV, NS, CAA |
+| `type` | select | required; A, AAAA, CNAME, MX, TXT, SRV, NS, CAA, HTTPS |
 | `name` | text | required |
 | `content` | text | required |
 | `ttl` | number | optional; default 3600 |
@@ -250,8 +261,8 @@ Records are always viewed/created in the context of a zone (§5.3's Records tab)
 | `is_proxied` | toggle | **only show for CloudFlare zones** |
 
 **Business rules:**
-- **v1 rrset limitation** (see overview doc §6): creating a second record with the same `(name, type)` in a PowerDNS zone REPLACEs the existing rrset rather than adding to it — round-robin/multi-value records aren't merged yet. If the UI allows creating what looks like "another A record with the same name," warn the customer this will replace the previous one for PowerDNS zones specifically (CloudFlare handles this correctly via its own per-record IDs, no warning needed there).
-- New records start `status = provisioning` for PowerDNS zones (same async pattern as zone creation) and `active` almost immediately for CloudFlare (synchronous).
+- **v1 rrset limitation** (see overview doc §6): creating a second record with the same `(name, type)` in a PowerDNS zone REPLACEs the existing rrset rather than adding to it — round-robin/multi-value records aren't merged yet. If the UI allows creating what looks like "another A record with the same name," warn the customer this will replace the previous one for PowerDNS zones specifically (CloudFlare and RuleDNS both handle this correctly via their own per-record IDs, no warning needed for either).
+- New records start `status = provisioning` for PowerDNS zones (same async pattern as zone creation) and `active` almost immediately for CloudFlare and RuleDNS (both synchronous — a RuleDNS zone's own `provisioning`/`active` lag is about the *zone's* ownership verification, not individual record creation, which always completes in the same request once the zone itself has an `external_id`).
 
 ### 7.3 Edit Record
 
