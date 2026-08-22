@@ -49,6 +49,7 @@ class AbstractDnsZonesTransformer extends AbstractTransformer
             'dns_server_id'  =>  $dnsServerId ? $dnsServerId->uuid : null,
             'dns_provider_credential_id'  =>  $dnsProviderCredentialId ? $dnsProviderCredentialId->uuid : null,
             'soa_primary_ns'  =>  $model->soa_primary_ns,
+            'nameservers'  =>  $model->nameservers,
             'soa_admin_email'  =>  $model->soa_admin_email,
             'soa_serial'  =>  $model->soa_serial,
             'soa_refresh'  =>  $model->soa_refresh,

@@ -13,6 +13,7 @@ CREATE TABLE dns_records (
     ttl             integer NOT NULL DEFAULT 3600,
     priority        integer,
     is_proxied      boolean NOT NULL DEFAULT false,
+    comment         text, -- RuleDNS: sent/returned on records create/update
     status          text NOT NULL DEFAULT 'provisioning'::text, -- [ro]
     last_error      text, -- [ro]
     tags            text[] NOT NULL DEFAULT '{}'::text[],

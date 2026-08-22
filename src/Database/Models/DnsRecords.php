@@ -28,6 +28,7 @@ use NextDeveloper\Commons\Database\Traits\RunAsAdministrator;
  * @property integer $ttl
  * @property integer $priority
  * @property boolean $is_proxied
+ * @property string $comment
  * @property string $status
  * @property string $last_error
  * @property array $tags
@@ -60,6 +61,7 @@ class DnsRecords extends Model
             'ttl',
             'priority',
             'is_proxied',
+            'comment',
             'status',
             'last_error',
             'tags',
@@ -80,6 +82,7 @@ class DnsRecords extends Model
     'ttl' => 'integer',
     'priority' => 'integer',
     'is_proxied' => 'boolean',
+    'comment' => 'string',
     'status' => 'string',
     'last_error' => 'string',
     'tags' => \NextDeveloper\Commons\Database\Casts\TextArray::class,

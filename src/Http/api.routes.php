@@ -59,6 +59,7 @@ Route::prefix('zones')->group(
         Route::post('/', 'DnsZones\DnsZonesController@store');
         Route::post('/{dns_zones}/do/{action}', 'DnsZones\DnsZonesController@doAction');
         Route::post('/{dns_zones}/sync', 'DnsZones\DnsZonesController@sync');
+        Route::post('/{dns_zones}/sync-records', 'DnsZones\DnsZonesController@syncRecords');
 
         Route::patch('/{dns_zones}', 'DnsZones\DnsZonesController@update');
         Route::delete('/{dns_zones}', 'DnsZones\DnsZonesController@destroy');

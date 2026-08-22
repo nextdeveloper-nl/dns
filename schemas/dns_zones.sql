@@ -11,6 +11,7 @@ CREATE TABLE dns_zones (
     dns_server_id               bigint,
     dns_provider_credential_id  bigint,
     soa_primary_ns              text,
+    nameservers                 text[] NOT NULL DEFAULT '{}'::text[], -- [ro] full nameserver list returned by the provider (RuleDNS: on domains create/get/list)
     soa_admin_email             text,
     soa_serial                  bigint, -- [ro]
     soa_refresh                 integer NOT NULL DEFAULT 10800,

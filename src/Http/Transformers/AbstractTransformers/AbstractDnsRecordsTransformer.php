@@ -49,6 +49,7 @@ class AbstractDnsRecordsTransformer extends AbstractTransformer
             'ttl'  =>  $model->ttl,
             'priority'  =>  $model->priority,
             'is_proxied'  =>  $model->is_proxied,
+            'comment'  =>  $model->comment,
             'status'  =>  $model->status,
             'last_error'  =>  $model->last_error,
             'tags'  =>  $model->tags,

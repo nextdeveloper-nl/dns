@@ -44,6 +44,7 @@ class RuleDnsProviderService implements DnsProviderInterface, VerificationCapabl
             'external_id'    => $data['id'],
             'status'         => 'provisioning',
             'soa_primary_ns' => $data['nameservers'][0] ?? null,
+            'nameservers'    => $data['nameservers'] ?? [],
         ]);
     }
 
@@ -131,12 +132,15 @@ class RuleDnsProviderService implements DnsProviderInterface, VerificationCapabl
         $this->assertSuccessful($response, $zone, 'list records');
 
         return collect($response->json('data', []))->map(fn (array $r) => [
-            'type'     => $r['type'],
-            'name'     => $r['name'],
+            'external_id' => $r['id'],
+            'type'        => $r['type'],
+            'name'        => $r['name'],
             // RuleDNS calls the record value field "value", not "content".
-            'content'  => $r['value'],
-            'ttl'      => $r['ttl'],
-            'priority' => $r['priority'] ?? null,
+            'content'     => $r['value'],
+            'ttl'         => $r['ttl'],
+            'priority'    => $r['priority'] ?? null,
+            'tags'        => $r['tags'] ?? [],
+            'comment'     => $r['comment'] ?? null,
         ])->all();
     }
 
@@ -157,6 +161,8 @@ class RuleDnsProviderService implements DnsProviderInterface, VerificationCapabl
             'value'    => $record->content,
             'ttl'      => $record->ttl,
             'priority' => $record->priority,
+            'tags'     => $record->tags ?? [],
+            'comment'  => $record->comment,
         ];
     }
 

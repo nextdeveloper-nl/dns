@@ -27,6 +27,7 @@ use NextDeveloper\Commons\Database\Traits\RunAsAdministrator;
  * @property integer $dns_server_id
  * @property integer $dns_provider_credential_id
  * @property string $soa_primary_ns
+ * @property array $nameservers
  * @property string $soa_admin_email
  * @property integer $soa_serial
  * @property integer $soa_refresh
@@ -65,6 +66,7 @@ class DnsZones extends Model
             'dns_server_id',
             'dns_provider_credential_id',
             'soa_primary_ns',
+            'nameservers',
             'soa_admin_email',
             'soa_serial',
             'soa_refresh',
@@ -91,6 +93,7 @@ class DnsZones extends Model
     'dns_server_id' => 'integer',
     'dns_provider_credential_id' => 'integer',
     'soa_primary_ns' => 'string',
+    'nameservers' => \NextDeveloper\Commons\Database\Casts\TextArray::class,
     'soa_admin_email' => 'string',
     'soa_serial' => 'integer',
     'soa_refresh' => 'integer',

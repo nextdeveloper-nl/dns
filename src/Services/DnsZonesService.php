@@ -3,8 +3,12 @@
 namespace NextDeveloper\DNS\Services;
 
 use NextDeveloper\Commons\Exceptions\NotAllowedException;
+use NextDeveloper\DNS\Database\Models\DnsRecords;
 use NextDeveloper\DNS\Database\Models\DnsZones;
+use NextDeveloper\DNS\Jobs\SyncRuleDnsRecordsJob;
+use NextDeveloper\DNS\Services\AbstractServices\AbstractDnsRecordsService;
 use NextDeveloper\DNS\Services\AbstractServices\AbstractDnsZonesService;
+use NextDeveloper\IAM\Database\Scopes\AuthorizationScope;
 
 /**
  * This class is responsible from managing the data for DnsZones
@@ -46,6 +50,13 @@ class DnsZonesService extends AbstractDnsZonesService
 
         app(DnsProviderManager::class)->createZone($model);
 
+        if ($provider === 'ruledns') {
+            // RuleDNS provisions its own default records (e.g. SOA/NS) on domain
+            // creation - pull them in asynchronously so we don't add an extra
+            // round trip (and failure point) to the create request itself.
+            SyncRuleDnsRecordsJob::dispatch($model->uuid);
+        }
+
         return $model->fresh();
     }
 
@@ -79,6 +90,59 @@ class DnsZonesService extends AbstractDnsZonesService
         $model = DnsZones::where('uuid', $id)->firstOrFail();
 
         app(DnsProviderManager::class)->syncZone($model);
+
+        return $model->fresh();
+    }
+
+    /**
+     * Pulls the zone's records straight from the provider and reconciles them
+     * into local DnsRecords rows (matched on zone+name+type+content, mirroring
+     * the dns_records_zone_name_type_uindex unique index) - existing rows are
+     * updated via updateRaw() and new ones created via the Abstract service's
+     * create() directly, both bypassing DnsRecordsService's provider dispatch
+     * since these records already exist on the provider and re-pushing them
+     * would be a pointless (and provider-abusive) round trip.
+     */
+    public static function syncRecords(string $id): DnsZones
+    {
+        $model = DnsZones::withoutGlobalScope(AuthorizationScope::class)
+            ->where('uuid', $id)
+            ->firstOrFail();
+
+        $remoteRecords = app(DnsProviderManager::class)->listRecords($model);
+
+        foreach ($remoteRecords as $remote) {
+            $local = DnsRecords::withoutGlobalScope(AuthorizationScope::class)
+                ->where('dns_zone_id', $model->id)
+                ->where('name', $remote['name'])
+                ->where('type', $remote['type'])
+                ->where('content', $remote['content'])
+                ->first();
+
+            $attributes = [
+                'external_id' => $remote['external_id'] ?? null,
+                'ttl'         => $remote['ttl'] ?? 3600,
+                'priority'    => $remote['priority'] ?? null,
+                'tags'        => $remote['tags'] ?? [],
+                'comment'     => $remote['comment'] ?? null,
+                'status'      => 'active',
+            ];
+
+            if ($local) {
+                AbstractDnsRecordsService::updateRaw(array_merge($attributes, ['id' => $local->uuid]));
+
+                continue;
+            }
+
+            AbstractDnsRecordsService::create(array_merge($attributes, [
+                'dns_zone_id'    => $model->id,
+                'iam_account_id' => $model->iam_account_id,
+                'iam_user_id'    => $model->iam_user_id,
+                'name'           => $remote['name'],
+                'type'           => $remote['type'],
+                'content'        => $remote['content'],
+            ]));
+        }
 
         return $model->fresh();
     }

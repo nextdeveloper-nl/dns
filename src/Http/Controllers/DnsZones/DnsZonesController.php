@@ -99,6 +99,18 @@ class DnsZonesController extends AbstractController
     }
 
     /**
+     * Pulls the zone's records straight from the provider into local DnsRecords
+     * rows - see DnsZonesService::syncRecords(). Distinct from sync() above,
+     * which only reconciles the zone's own status.
+     */
+    public function syncRecords($dnsZonesId)
+    {
+        $model = DnsZonesService::syncRecords($dnsZonesId);
+
+        return ResponsableFactory::makeResponse($this, $model);
+    }
+
+    /**
      * Provider-specific ownership/delegation instructions (e.g. RuleDNS's TXT
      * record + nameservers) for a zone that hasn't activated yet. Not an
      * Eloquent model, so returned directly rather than through ResponsableFactory.

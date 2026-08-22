@@ -20,6 +20,7 @@ class DnsRecordsCreateRequest extends AbstractFormRequest
             'priority'    => 'nullable|integer|required_if:type,MX,SRV',
             'is_proxied'  => 'nullable|boolean',
             'tags'        => 'nullable',
+            'comment'     => 'nullable|string',
         ];
     }
 }

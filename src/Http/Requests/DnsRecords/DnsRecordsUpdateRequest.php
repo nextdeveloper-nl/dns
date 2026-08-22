@@ -16,6 +16,7 @@ class DnsRecordsUpdateRequest extends AbstractFormRequest
             'priority'   => 'nullable|integer',
             'is_proxied' => 'nullable|boolean',
             'tags'       => 'nullable',
+            'comment'    => 'nullable|string',
         ];
     }
     // EDIT AFTER HERE - WARNING: ABOVE THIS LINE MAY BE REGENERATED AND YOU MAY LOSE CODE
