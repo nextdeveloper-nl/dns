@@ -7,8 +7,8 @@ Route::prefix('servers')->group(
         Route::get('/', 'DnsServers\DnsServersController@index');
         Route::get('/actions', 'DnsServers\DnsServersController@getActions');
 
-        Route::get('{dns_servers}/tags ', 'DnsServers\DnsServersController@tags');
-        Route::post('{dns_servers}/tags ', 'DnsServers\DnsServersController@saveTags');
+        Route::get('{dns_servers}/tags', 'DnsServers\DnsServersController@tags');
+        Route::post('{dns_servers}/tags', 'DnsServers\DnsServersController@saveTags');
 
         Route::get('/{dns_servers}/{subObjects}', 'DnsServers\DnsServersController@relatedObjects');
         Route::get('/{dns_servers}', 'DnsServers\DnsServersController@show');
@@ -26,8 +26,8 @@ Route::prefix('provider-credentials')->group(
         Route::get('/', 'DnsProviderCredentials\DnsProviderCredentialsController@index');
         Route::get('/actions', 'DnsProviderCredentials\DnsProviderCredentialsController@getActions');
 
-        Route::get('{dns_provider_credentials}/tags ', 'DnsProviderCredentials\DnsProviderCredentialsController@tags');
-        Route::post('{dns_provider_credentials}/tags ', 'DnsProviderCredentials\DnsProviderCredentialsController@saveTags');
+        Route::get('{dns_provider_credentials}/tags', 'DnsProviderCredentials\DnsProviderCredentialsController@tags');
+        Route::post('{dns_provider_credentials}/tags', 'DnsProviderCredentials\DnsProviderCredentialsController@saveTags');
 
         Route::get('/{dns_provider_credentials}/{subObjects}', 'DnsProviderCredentials\DnsProviderCredentialsController@relatedObjects');
         Route::get('/{dns_provider_credentials}', 'DnsProviderCredentials\DnsProviderCredentialsController@show');
@@ -46,8 +46,8 @@ Route::prefix('zones')->group(
         Route::get('/', 'DnsZones\DnsZonesController@index');
         Route::get('/actions', 'DnsZones\DnsZonesController@getActions');
 
-        Route::get('{dns_zones}/tags ', 'DnsZones\DnsZonesController@tags');
-        Route::post('{dns_zones}/tags ', 'DnsZones\DnsZonesController@saveTags');
+        Route::get('{dns_zones}/tags', 'DnsZones\DnsZonesController@tags');
+        Route::post('{dns_zones}/tags', 'DnsZones\DnsZonesController@saveTags');
 
         // Must be registered before the /{dns_zones}/{subObjects} wildcard below,
         // otherwise relatedObjects() would swallow this path first.
@@ -71,8 +71,8 @@ Route::prefix('records')->group(
         Route::get('/', 'DnsRecords\DnsRecordsController@index');
         Route::get('/actions', 'DnsRecords\DnsRecordsController@getActions');
 
-        Route::get('{dns_records}/tags ', 'DnsRecords\DnsRecordsController@tags');
-        Route::post('{dns_records}/tags ', 'DnsRecords\DnsRecordsController@saveTags');
+        Route::get('{dns_records}/tags', 'DnsRecords\DnsRecordsController@tags');
+        Route::post('{dns_records}/tags', 'DnsRecords\DnsRecordsController@saveTags');
 
         Route::get('/{dns_records}/{subObjects}', 'DnsRecords\DnsRecordsController@relatedObjects');
         Route::get('/{dns_records}', 'DnsRecords\DnsRecordsController@show');
